@@ -270,7 +270,7 @@ const HUES=[['#e2603f','#5a1f16'],['#2f8f83','#0f2f2b'],['#c2457a','#3d1027'],['
 const hue=id=>HUES[[...String(id)].reduce((a,c)=>a+c.charCodeAt(0),0)%HUES.length];
 const bgOf=c=>c.foto?`background-image:url('${c.foto}')`:`background:linear-gradient(150deg,${hue(c.id)[0]},${hue(c.id)[1]})`;
 const av=(c,cls='')=>`<div class="av ${cls}" style="${bgOf(c)}">${c.foto?'':esc(ini(c.n))}</div>`;
-const DEF={v:3,me:{nome:'',foto:'',persona:''},key:'',model:'gemini-3.5-flash-lite',tier:'default',skin:'auto',modo:'lado',stars:30,chk:{last:'',streak:0},chars:[],stories:[],chats:{},blocked:[]};
+const DEF={v:3,me:{nome:'',foto:'',persona:''},key:'',model:'gemini-3.5-flash',tier:'default',skin:'auto',modo:'lado',stars:30,chk:{last:'',streak:0},chars:[],stories:[],chats:{},blocked:[]};
 let S=structuredClone(DEF);
 try{const v=JSON.parse(localStorage.getItem('estante3')||'null');if(v)S=Object.assign(S,v);else{const o=JSON.parse(localStorage.getItem('estante')||'null');if(o&&o.key)S.key=o.key}}catch(e){}
 const save=()=>{try{localStorage.setItem('estante3',JSON.stringify(S))}catch(e){toast('Memória do navegador cheia. Apague fotos ou conversas antigas.')}};
@@ -284,33 +284,33 @@ function toast(t){const e=$('toast');e.textContent=t;e.classList.remove('hide');
 
 /* ---------- IA ---------- */
 const GAPI='https://generativelanguage.googleapis.com/v1beta/models';
-const FALLBACK_MODELS=['gemini-3.5-flash-lite','gemini-3.5-flash','gemini-2.5-flash-lite','gemini-2.5-flash'];
-const GERR={400:'Erro 400: o Google recusou o pedido. Confira se a chave foi colada inteira, sem espaços.',401:'Erro 401: chave inválida. Copie a chave de novo e cole aqui.',403:'Erro 403: essa chave não tem permissão. Ative a "Generative Language API" no Google Cloud ou crie uma chave nova.',404:'Erro 404: o modelo não existe mais. Procurei outros modelos da sua chave, mas nenhum respondeu.',429:'Erro 429: limite grátis atingido em todos os modelos. Espere alguns minutos e tente de novo.',500:'Erro 500: o Google teve um problema interno. Tentei outros modelos e nenhum respondeu. Tente de novo daqui a pouco.',503:'Erro 503: o Google está sobrecarregado. Tentei outros modelos e nenhum respondeu. Tente de novo em alguns minutos.'};
+const FALLBACK_MODELS=['gemini-3.5-flash','gemini-3.5-flash-lite','gemini-flash-latest','gemini-flash-lite-latest'];
+const GERR={400:'Erro 400: o Google recusou o pedido. Confira se a chave foi colada inteira, sem espaços.',401:'Erro 401: chave inválida. Copie a chave de novo e cole aqui.',403:'Erro 403: essa chave não tem permissão. Ative a "Generative Language API" no Google Cloud ou crie uma chave nova.',404:'Erro 404: o modelo não existe mais. Procurei outros modelos da sua chave, mas nenhum respondeu.',429:'Erro 429: limite grátis atingido em todos os modelos. Espere alguns minutos e tente de novo.',500:'Erro 500: o Google teve um problema interno. Tentei outros modelos e nenhum respondeu. Tente de novo daqui a pouco.',503:'Erro 503: o Google está sobrecarregado. Tentei outros modelos e nenhum respondeu. Tente de novo em alguns minutos.',504:'O Google demorou demais pra responder. Tentei outros modelos e nenhum respondeu. Tente de novo em alguns minutos.'};
 let keyModels=null;
 async function gemCall(m,parts){
-  const r=await fetch(`${GAPI}/${encodeURIComponent(m)}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':S.key},body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{temperature:1,responseMimeType:'application/json'}})});
+  let r;try{r=await fetch(`${GAPI}/${encodeURIComponent(m)}:generateContent`,{method:'POST',signal:AbortSignal.timeout(40000),headers:{'Content-Type':'application/json','x-goog-api-key':S.key},body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{temperature:1,responseMimeType:'application/json'}})})}catch(e){if(e&&e.name==='TimeoutError')return{s:504};throw e}
   if(!r.ok)return{s:r.status};
   const j=await r.json();return{s:200,t:(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('')};
 }
 async function gemModels(){ /* modelos flash que esta chave pode usar */
   if(keyModels&&keyModels.k===S.key)return keyModels.l;
   let l=[];
-  try{const r=await fetch(`${GAPI}?pageSize=1000`,{headers:{'x-goog-api-key':S.key}});
-    if(r.ok){const j=await r.json();l=(j.models||[]).filter(x=>(x.supportedGenerationMethods||[]).includes('generateContent')).map(x=>x.name.replace(/^models\//,'')).filter(n=>/^gemini-.*flash/.test(n)&&!/image|tts|audio|live|embed|thinking/.test(n))}}catch(e){}
+  try{const r=await fetch(`${GAPI}?pageSize=1000`,{signal:AbortSignal.timeout(20000),headers:{'x-goog-api-key':S.key}});
+    if(r.ok){const j=await r.json();l=(j.models||[]).filter(x=>(x.supportedGenerationMethods||[]).includes('generateContent')).map(x=>x.name.replace(/^models\//,'')).filter(n=>/^gemini-.*flash/.test(n)&&!/image|tts|audio|live|embed|thinking|omni/.test(n))}}catch(e){}
   const rank=n=>{const i=FALLBACK_MODELS.indexOf(n);return i<0?(/preview|exp/.test(n)?200:100):i};
   l=l.length?l.sort((a,b)=>rank(a)-rank(b)):FALLBACK_MODELS.slice();
   keyModels={k:S.key,l};return l;
 }
 async function ask(p,img){
   if(S.key){try{const parts=[{text:p}];if(img)parts.push({inline_data:{mime_type:'image/jpeg',data:img.split(',')[1]}});
-    const tried=new Set();let m=S.model||'gemini-3.5-flash-lite',last=0,empty=false;
+    const tried=new Set();let m=S.model||'gemini-3.5-flash',last=0,empty=false;
     for(let n=0;n<4&&m;n++){
       tried.add(m);
       let r=await gemCall(m,parts);
-      if([429,500,503].includes(r.s)){await wait(3000);r=await gemCall(m,parts)}
+      if([429,500,503,504].includes(r.s)){await wait(3000);r=await gemCall(m,parts)}
       if(r.s===200){if(r.t){if(S.model!==m){S.model=m;save()}gemOk=true;return r.t}empty=true;break}
       last=r.s;
-      if(![404,429,500,503].includes(r.s))break;
+      if(![404,429,500,503,504].includes(r.s))break;
       m=(await gemModels()).find(x=>!tried.has(x));
     }
     gemOk=empty?'A IA não respondeu (conteúdo bloqueado ou vazio).':(GERR[last]||'Erro '+last+': algo deu errado. Tente de novo.')}catch(e){gemOk='bloqueado'}}
@@ -485,7 +485,7 @@ function settings(){
   <button class="btn gh" id="clr">Apagar conversa</button>
   <button class="btn dg" id="delc">Excluir contato</button><div id="conf"></div>${X}`);
 }
-const MODELS=[{id:'gemini-2.5-flash-lite',n:'Ágil',d:'Responde rápido, gasta menos do limite grátis'},{id:'gemini-2.5-flash',n:'Equilibrado',d:'Boa memória e emoção, o melhor pro dia a dia'},{id:'gemini-2.5-pro',n:'Profundo',d:'Mais natural e fiel ao personagem; limite grátis menor'}];
+const MODELS=[{id:'gemini-3.5-flash-lite',n:'Ágil',d:'Responde rápido, gasta menos do limite grátis'},{id:'gemini-3.5-flash',n:'Equilibrado',d:'Boa memória e emoção, o melhor pro dia a dia'},{id:'gemini-pro-latest',n:'Profundo',d:'Mais natural e fiel ao personagem; limite grátis menor'}];
 function models(){
   sheet(`<h2>Modelo de diálogo</h2>${MODELS.map(m=>`<button class="opt ${S.model===m.id?'on':''}" data-md="${m.id}"><div><b>${m.n}</b><span>${m.d}</span></div></button>`).join('')}
   <label for="mcu">Outro modelo (nome exato)</label><input type="text" id="mcu" value="${MODELS.some(m=>m.id===S.model)?'':esc(S.model)}" placeholder="Ex.: gemini-3.1-flash-lite"><button class="btn gh" id="mcus">Usar este</button>
@@ -657,7 +657,7 @@ document.addEventListener('click',async e=>{
   else if(d.x2==='modo'||t.id==='modo')modos();
   else if(d.x2==='mdl'||t.id==='mdl')models();
   else if(d.mo){S.modo=d.mo;save();modos();if(view==='eu')eu()}
-  else if(d.md){S.model=d.md;S.tier={'gemini-2.5-flash-lite':'quick','gemini-2.5-flash':'default','gemini-2.5-pro':'complex'}[d.md]||'default';save();models();if(view==='eu')eu()}
+  else if(d.md){S.model=d.md;S.tier={'gemini-3.5-flash-lite':'quick','gemini-3.5-flash':'default','gemini-pro-latest':'complex'}[d.md]||'default';save();models();if(view==='eu')eu()}
   else if(t.id==='mcus'){const v=$('mcu').value.trim();if(v){S.model=v;save();toast('Modelo trocado.');models()}}
   else if(t.id==='eedit')editChar(byId(cur));
   else if(t.id==='mypers')mypers();
